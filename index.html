@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF RAG — Document Intelligence</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0f12;
+    --bg2: #141720;
+    --bg3: #1c2030;
+    --bg4: #232840;
+    --border: #2a3050;
+    --border2: #3a4470;
+    --accent: #4f8ef7;
+    --accent2: #7eb8f7;
+    --accent-dim: rgba(79,142,247,0.12);
+    --accent-glow: rgba(79,142,247,0.06);
+    --green: #4ecb8d;
+    --green-dim: rgba(78,203,141,0.1);
+    --amber: #f5a623;
+    --amber-dim: rgba(245,166,35,0.1);
+    --red: #f76c6c;
+    --red-dim: rgba(247,108,108,0.1);
+    --text: #c8d0e8;
+    --text2: #8892b0;
+    --text3: #4a5578;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+    --radius: 6px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.5);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    grid-template-rows: 56px 1fr;
+  }
+
+  /* Header */
+  header {
+    grid-column: 1/-1;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 28px;
+    gap: 20px;
+  }
+  .logo {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .logo span { color: var(--text2); font-weight: 400; }
+  .header-status {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text3);
+  }
+  .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--text3);
+    transition: background 0.4s, box-shadow 0.4s;
+  }
+  .dot.ready { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.loading { background: var(--amber); animation: pulse 1s infinite; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* Sidebar */
+  aside {
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text3);
+    padding: 18px 20px 10px;
+  }
+
+  /* Upload zone */
+  .upload-zone {
+    margin: 0 16px 16px;
+    border: 1.5px dashed var(--border2);
+    border-radius: var(--radius);
+    padding: 28px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+  }
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+  }
+  .upload-zone input[type=file] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+  .upload-icon {
+    font-size: 28px; margin-bottom: 10px; opacity: 0.5;
+  }
+  .upload-label {
+    font-size: 13px; color: var(--text2); line-height: 1.5;
+  }
+  .upload-label strong { color: var(--accent); font-weight: 500; }
+  .upload-hint {
+    font-family: var(--mono); font-size: 10px; color: var(--text3); margin-top: 6px;
+  }
+
+  /* Progress bar */
+  .progress-wrap {
+    margin: 0 16px 12px;
+    display: none;
+  }
+  .progress-wrap.active { display: block; }
+  .progress-bar-track {
+    height: 3px; background: var(--bg4); border-radius: 2px; overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--green));
+    border-radius: 2px;
+    transition: width 0.4s ease;
+  }
+  .progress-text {
+    font-family: var(--mono); font-size: 10px; color: var(--text3); margin-top: 5px;
+  }
+
+  /* PDF info card */
+  .pdf-card {
+    margin: 0 16px 16px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    display: none;
+  }
+  .pdf-card.visible { display: block; }
+  .pdf-card-name {
+    font-family: var(--mono); font-size: 11px; color: var(--accent); word-break: break-all;
+    margin-bottom: 8px;
+  }
+  .pdf-stats { display: flex; gap: 16px; flex-wrap: wrap; }
+  .stat {
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .stat-val {
+    font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--text);
+  }
+  .stat-key {
+    font-family: var(--mono); font-size: 10px; color: var(--text3); text-transform: uppercase;
+  }
+
+  /* Chunk viewer */
+  .chunk-section { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+  .chunk-scroll { flex: 1; overflow-y: auto; padding: 0 16px 16px; }
+  .chunk-scroll::-webkit-scrollbar { width: 4px; }
+  .chunk-scroll::-webkit-scrollbar-track { background: transparent; }
+  .chunk-scroll::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .chunk-card {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    margin-bottom: 6px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+  }
+  .chunk-card:hover { border-color: var(--border2); background: var(--bg4); }
+  .chunk-card.highlighted {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+  }
+  .chunk-card.highlighted::before {
+    content: '';
+    position: absolute; left: 0; top: 0; bottom: 0;
+    width: 3px; background: var(--accent); border-radius: var(--radius) 0 0 var(--radius);
+  }
+  .chunk-meta {
+    display: flex; gap: 6px; align-items: center; margin-bottom: 5px; flex-wrap: wrap;
+  }
+  .chunk-tag {
+    font-family: var(--mono); font-size: 9px; padding: 2px 6px;
+    border-radius: 3px; font-weight: 500;
+  }
+  .chunk-tag.page { background: var(--bg4); color: var(--text2); border: 1px solid var(--border2); }
+  .chunk-tag.score { background: var(--green-dim); color: var(--green); border: 1px solid rgba(78,203,141,0.3); }
+  .chunk-tag.id { background: var(--accent-dim); color: var(--accent2); border: 1px solid rgba(79,142,247,0.3); }
+  .chunk-heading {
+    font-size: 10px; font-weight: 600; color: var(--accent2); margin-bottom: 3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chunk-preview {
+    font-size: 11px; color: var(--text2); line-height: 1.5;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+
+  /* Main panel */
+  main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Answer area */
+  .answer-area {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 32px;
+  }
+  .answer-area::-webkit-scrollbar { width: 4px; }
+  .answer-area::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .empty-state {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--text3);
+    text-align: center;
+  }
+  .empty-icon { font-size: 40px; opacity: 0.3; }
+  .empty-title { font-size: 15px; font-weight: 500; color: var(--text2); }
+  .empty-sub { font-size: 13px; max-width: 320px; line-height: 1.6; }
+
+  /* Q&A blocks */
+  .qa-block { margin-bottom: 32px; animation: fadeIn 0.3s ease; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+
+  .q-bubble {
+    display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px;
+  }
+  .q-avatar {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent-dim); border: 1px solid var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 10px; color: var(--accent); flex-shrink: 0;
+  }
+  .q-text {
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 14px;
+    font-size: 14px; line-height: 1.6; color: var(--text);
+    flex: 1;
+  }
+
+  .a-bubble {
+    display: flex; gap: 12px; align-items: flex-start;
+  }
+  .a-avatar {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--green-dim); border: 1px solid var(--green);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 10px; color: var(--green); flex-shrink: 0;
+  }
+  .a-content { flex: 1; }
+  .a-text {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 16px;
+    font-size: 14px; line-height: 1.75; color: var(--text);
+    white-space: pre-wrap;
+    margin-bottom: 10px;
+  }
+
+  .a-meta {
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .meta-tag {
+    font-family: var(--mono); font-size: 10px; padding: 3px 8px;
+    border-radius: 3px; display: flex; align-items: center; gap: 4px;
+  }
+  .meta-tag.time { background: var(--bg4); color: var(--text2); border: 1px solid var(--border); }
+  .meta-tag.llm { background: var(--green-dim); color: var(--green); border: 1px solid rgba(78,203,141,0.25); }
+  .meta-tag.extract { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(245,166,35,0.25); }
+
+  /* Citations */
+  .citations-label {
+    font-family: var(--mono); font-size: 10px; font-weight: 600;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--text3);
+    margin-bottom: 8px;
+  }
+  .citations-grid { display: flex; flex-direction: column; gap: 6px; }
+
+  .citation-card {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+  }
+  .citation-card:hover { border-color: var(--accent); background: var(--bg4); }
+  .citation-header { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .citation-num {
+    font-family: var(--mono); font-size: 10px; font-weight: 600;
+    color: var(--accent); background: var(--accent-dim);
+    border: 1px solid rgba(79,142,247,0.3);
+    padding: 2px 7px; border-radius: 3px; flex-shrink: 0;
+  }
+  .citation-score-bar {
+    flex: 1; height: 3px; background: var(--bg4); border-radius: 2px; overflow: hidden;
+  }
+  .citation-score-fill {
+    height: 100%; background: linear-gradient(90deg, var(--accent), var(--green));
+    border-radius: 2px; transition: width 0.5s ease;
+  }
+  .citation-score-val {
+    font-family: var(--mono); font-size: 10px; color: var(--text3);
+  }
+  .citation-heading {
+    font-size: 10px; font-weight: 600; color: var(--accent2);
+    margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .citation-preview {
+    font-size: 11.5px; color: var(--text2); line-height: 1.55;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .citation-card.expanded .citation-preview { -webkit-line-clamp: unset; }
+
+  /* Thinking animation */
+  .thinking {
+    display: flex; gap: 12px; align-items: flex-start; margin-bottom: 32px;
+  }
+  .thinking-dots {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 18px;
+    display: flex; gap: 5px; align-items: center;
+  }
+  .thinking-dots span {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--text3);
+    animation: bounce 1.2s infinite;
+  }
+  .thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-5px)} }
+
+  /* Input bar */
+  .input-bar {
+    border-top: 1px solid var(--border);
+    background: var(--bg2);
+    padding: 16px 24px;
+    display: flex;
+    gap: 12px;
+    align-items: flex-end;
+  }
+  .input-wrap {
+    flex: 1;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    transition: border-color 0.2s;
+    display: flex; align-items: center;
+  }
+  .input-wrap:focus-within { border-color: var(--accent); }
+  textarea {
+    width: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: none;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    max-height: 120px;
+    overflow-y: auto;
+  }
+  textarea::placeholder { color: var(--text3); }
+  textarea::-webkit-scrollbar { width: 3px; }
+  textarea::-webkit-scrollbar-thumb { background: var(--border2); }
+
+  .send-btn {
+    width: 42px; height: 42px;
+    background: var(--accent);
+    border: none; border-radius: var(--radius);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.15s, transform 0.1s;
+    color: #fff;
+  }
+  .send-btn:hover { background: var(--accent2); }
+  .send-btn:active { transform: scale(0.95); }
+  .send-btn:disabled { background: var(--bg4); color: var(--text3); cursor: not-allowed; }
+  .send-btn svg { width: 18px; height: 18px; }
+
+  /* Error toast */
+  .toast {
+    position: fixed; bottom: 20px; right: 20px;
+    background: var(--red-dim); border: 1px solid var(--red);
+    color: var(--red); border-radius: var(--radius);
+    padding: 10px 16px; font-family: var(--mono); font-size: 12px;
+    display: none; z-index: 999; max-width: 300px; line-height: 1.4;
+  }
+  .toast.visible { display: block; animation: fadeIn 0.2s; }
+
+  /* Scrollbar global */
+  * { scrollbar-width: thin; scrollbar-color: var(--border2) transparent; }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">PDF <span>·</span> RAG</div>
+  <div style="font-size:12px;color:var(--text3);font-family:var(--mono)">Document Intelligence Engine</div>
+  <div class="header-status">
+    <div class="dot" id="statusDot"></div>
+    <span id="statusText">No document loaded</span>
+  </div>
+</header>
+
+<!-- Sidebar -->
+<aside>
+  <div class="panel-label">Document</div>
+
+  <div class="upload-zone" id="uploadZone">
+    <input type="file" accept=".pdf" id="fileInput" onchange="handleFileSelect(this.files)">
+    <div class="upload-icon">📄</div>
+    <div class="upload-label"><strong>Drop PDF here</strong><br>or click to browse</div>
+    <div class="upload-hint">PDF files only · No size limit</div>
+  </div>
+
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-bar-track"><div class="progress-bar-fill" id="progressFill"></div></div>
+    <div class="progress-text" id="progressText">Processing…</div>
+  </div>
+
+  <div class="pdf-card" id="pdfCard">
+    <div class="pdf-card-name" id="pdfName"></div>
+    <div class="pdf-stats">
+      <div class="stat"><div class="stat-val" id="statChunks">—</div><div class="stat-key">Chunks</div></div>
+      <div class="stat"><div class="stat-val" id="statPages">—</div><div class="stat-key">Pages</div></div>
+      <div class="stat"><div class="stat-val" id="statTime">—</div><div class="stat-key">Index time</div></div>
+    </div>
+  </div>
+
+  <div class="chunk-section">
+    <div class="panel-label" id="chunksLabel" style="display:none">Chunks <span id="chunkCountLabel"></span></div>
+    <div class="chunk-scroll" id="chunkScroll"></div>
+  </div>
+</aside>
+
+<!-- Main -->
+<main>
+  <div class="answer-area" id="answerArea">
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">🔍</div>
+      <div class="empty-title">Ready to explore your document</div>
+      <div class="empty-sub">Upload a PDF on the left, then ask questions in natural language. Answers are grounded in your document with citations.</div>
+    </div>
+  </div>
+
+  <div class="input-bar">
+    <div class="input-wrap">
+      <textarea
+        id="questionInput"
+        placeholder="Ask a question about your PDF…"
+        rows="1"
+        onkeydown="handleKey(event)"
+        oninput="autoResize(this)"
+        disabled
+      ></textarea>
+    </div>
+    <button class="send-btn" id="sendBtn" onclick="sendQuestion()" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="22" y1="2" x2="11" y2="13"></line>
+        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+      </svg>
+    </button>
+  </div>
+</main>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+const API = window.location.origin;
+let allChunks = [];
+let highlightedChunkIds = new Set();
+
+// ── Drag & Drop ─────────────────────────────────────────────────────────────
+const zone = document.getElementById('uploadZone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+zone.addEventListener('drop', e => {
+  e.preventDefault();
+  zone.classList.remove('dragover');
+  const f = e.dataTransfer.files[0];
+  if (f && f.name.endsWith('.pdf')) uploadFile(f);
+  else showToast('Please drop a PDF file.');
+});
+
+function handleFileSelect(files) {
+  if (files[0]) uploadFile(files[0]);
+}
+
+// ── Upload ───────────────────────────────────────────────────────────────────
+async function uploadFile(file) {
+  setStatus('loading', 'Indexing…');
+  showProgress(true, 'Extracting and chunking PDF…');
+  animateProgress(0, 40, 1200);
+
+  const fd = new FormData();
+  fd.append('file', file);
+
+  try {
+    animateProgress(40, 75, 2000);
+    const res = await fetch(`${API}/upload`, { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.detail || 'Upload failed'); setStatus('off', 'Error'); showProgress(false); return; }
+
+    animateProgress(75, 100, 400);
+    await new Promise(r => setTimeout(r, 500));
+    showProgress(false);
+
+    document.getElementById('pdfName').textContent = data.filename;
+    document.getElementById('statChunks').textContent = data.chunks;
+    document.getElementById('statPages').textContent = data.pages;
+    document.getElementById('statTime').textContent = data.elapsed_s + 's';
+    document.getElementById('pdfCard').classList.add('visible');
+
+    setStatus('ready', `${data.filename}`);
+    document.getElementById('questionInput').disabled = false;
+    document.getElementById('sendBtn').disabled = false;
+    document.getElementById('questionInput').focus();
+
+    // Fetch chunks for sidebar
+    await loadChunkList();
+
+  } catch (e) {
+    showToast('Connection error: ' + e.message);
+    setStatus('off', 'Error');
+    showProgress(false);
+  }
+}
+
+async function loadChunkList() {
+  // Get status which includes chunk info, then reconstruct from last Q&A or ask dummy
+  // We'll display chunks from the last retrieval instead (shown on first question)
+  document.getElementById('chunksLabel').style.display = 'block';
+  document.getElementById('chunkCountLabel').textContent = '';
+  document.getElementById('chunkScroll').innerHTML =
+    '<div style="font-family:var(--mono);font-size:11px;color:var(--text3);padding:8px 0;">Ask a question to see relevant chunks here</div>';
+}
+
+// ── Question ─────────────────────────────────────────────────────────────────
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuestion(); }
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+async function sendQuestion() {
+  const input = document.getElementById('questionInput');
+  const question = input.value.trim();
+  if (!question) return;
+
+  input.value = '';
+  input.style.height = 'auto';
+
+  const area = document.getElementById('answerArea');
+  document.getElementById('emptyState')?.remove();
+
+  // User bubble
+  const qBlock = document.createElement('div');
+  qBlock.className = 'qa-block';
+  qBlock.innerHTML = `
+    <div class="q-bubble">
+      <div class="q-avatar">U</div>
+      <div class="q-text">${escHtml(question)}</div>
+    </div>
+    <div class="thinking" id="thinking">
+      <div class="a-avatar">AI</div>
+      <div class="thinking-dots"><span></span><span></span><span></span></div>
+    </div>
+  `;
+  area.appendChild(qBlock);
+  area.scrollTop = area.scrollHeight;
+
+  document.getElementById('sendBtn').disabled = true;
+  input.disabled = true;
+
+  try {
+    const res = await fetch(`${API}/ask`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ question })
+    });
+    const data = await res.json();
+
+    qBlock.querySelector('#thinking')?.remove();
+
+    if (!res.ok) {
+      renderError(qBlock, data.detail || 'Error');
+    } else {
+      renderAnswer(qBlock, data);
+      renderSidebarChunks(data.citations);
+    }
+  } catch (e) {
+    qBlock.querySelector('#thinking')?.remove();
+    renderError(qBlock, 'Connection error: ' + e.message);
+  }
+
+  document.getElementById('sendBtn').disabled = false;
+  input.disabled = false;
+  input.focus();
+  area.scrollTop = area.scrollHeight;
+}
+
+function renderAnswer(block, data) {
+  const modeTag = data.used_llm
+    ? `<span class="meta-tag llm">⚡ LLM (Ollama)</span>`
+    : `<span class="meta-tag extract">📋 Extractive</span>`;
+
+  const citHtml = data.citations.map((c, i) => `
+    <div class="citation-card" id="cit-${c.chunk_id}" onclick="toggleCitation(this, '${escHtml(c.full_text)}')">
+      <div class="citation-header">
+        <span class="citation-num">Chunk ${c.chunk_id}</span>
+        <div class="citation-score-bar">
+          <div class="citation-score-fill" style="width:${Math.round(Math.max(0,c.score)*100)}%"></div>
+        </div>
+        <span class="citation-score-val">${(c.score*100).toFixed(1)}%</span>
+        <span class="chunk-tag page">p.${c.page}</span>
+      </div>
+      ${c.heading ? `<div class="citation-heading">§ ${escHtml(c.heading)}</div>` : ''}
+      <div class="citation-preview">${escHtml(c.preview)}</div>
+    </div>
+  `).join('');
+
+  const aBubble = document.createElement('div');
+  aBubble.className = 'a-bubble';
+  aBubble.innerHTML = `
+    <div class="a-avatar">AI</div>
+    <div class="a-content">
+      <div class="a-text">${escHtml(data.answer)}</div>
+      <div class="a-meta">
+        ${modeTag}
+        <span class="meta-tag time">⏱ ${data.elapsed_s}s</span>
+      </div>
+      <div class="citations-label">Source chunks (${data.citations.length} retrieved)</div>
+      <div class="citations-grid">${citHtml}</div>
+    </div>
+  `;
+  block.appendChild(aBubble);
+}
+
+function renderError(block, msg) {
+  const aBubble = document.createElement('div');
+  aBubble.className = 'a-bubble';
+  aBubble.innerHTML = `
+    <div class="a-avatar" style="border-color:var(--red);color:var(--red);background:var(--red-dim)">!</div>
+    <div class="a-text" style="border-color:var(--red);color:var(--red)">${escHtml(msg)}</div>
+  `;
+  block.appendChild(aBubble);
+}
+
+function toggleCitation(el, fullText) {
+  el.classList.toggle('expanded');
+  const preview = el.querySelector('.citation-preview');
+  if (el.classList.contains('expanded')) {
+    preview.style.webkitLineClamp = 'unset';
+    preview.textContent = fullText;
+  } else {
+    preview.style.webkitLineClamp = '2';
+    preview.textContent = fullText.slice(0, 280) + (fullText.length > 280 ? '…' : '');
+  }
+}
+
+// ── Sidebar chunk list ────────────────────────────────────────────────────────
+function renderSidebarChunks(citations) {
+  const scroll = document.getElementById('chunkScroll');
+  document.getElementById('chunksLabel').style.display = 'block';
+  document.getElementById('chunkCountLabel').textContent = `— ${citations.length} retrieved`;
+
+  scroll.innerHTML = citations.map(c => `
+    <div class="chunk-card highlighted" onclick="scrollToCitation(${c.chunk_id})">
+      <div class="chunk-meta">
+        <span class="chunk-tag id">#${c.chunk_id}</span>
+        <span class="chunk-tag page">p.${c.page}</span>
+        <span class="chunk-tag score">${(c.score*100).toFixed(0)}%</span>
+      </div>
+      ${c.heading ? `<div class="chunk-heading">§ ${escHtml(c.heading)}</div>` : ''}
+      <div class="chunk-preview">${escHtml(c.preview)}</div>
+    </div>
+  `).join('');
+}
+
+function scrollToCitation(chunkId) {
+  const el = document.getElementById(`cit-${chunkId}`);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function setStatus(state, text) {
+  const dot = document.getElementById('statusDot');
+  dot.className = 'dot ' + (state === 'ready' ? 'ready' : state === 'loading' ? 'loading' : '');
+  document.getElementById('statusText').textContent = text;
+}
+
+function showProgress(active, msg = '') {
+  const wrap = document.getElementById('progressWrap');
+  wrap.classList.toggle('active', active);
+  if (msg) document.getElementById('progressText').textContent = msg;
+  if (!active) document.getElementById('progressFill').style.width = '0%';
+}
+
+let _progTimer;
+function animateProgress(from, to, ms) {
+  clearInterval(_progTimer);
+  const fill = document.getElementById('progressFill');
+  const step = (to - from) / (ms / 50);
+  let cur = from;
+  _progTimer = setInterval(() => {
+    cur = Math.min(cur + step, to);
+    fill.style.width = cur + '%';
+    if (cur >= to) clearInterval(_progTimer);
+  }, 50);
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('visible');
+  setTimeout(() => t.classList.remove('visible'), 4000);
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
